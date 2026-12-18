@@ -322,6 +322,8 @@ final class F75 {
             p[4] = (sub << 4) | UInt8(chunk.count)
             for (j, b) in chunk.enumerated() { p[5 + j] = b }
             p[19] = UInt8(truncatingIfNeeded: p[0..<19].reduce(0) { $0 + Int($1) })
+            // Space the receiver's lighting chunks without delaying Bluetooth.
+            if link == .dongle && i > 0 { usleep(13_000) }
             let r = IOHIDDeviceSetReport(d, kIOHIDReportTypeOutput, 0x13, p, p.count)
             noteSend(r)
             if r != kIOReturnSuccess { return false }
