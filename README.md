@@ -1,4 +1,4 @@
-# F75 Music
+# F75 Light Studio
 
 An **unofficial** macOS app for the AULA F75 keyboard. AULA's configuration software is Windows-only; this app gives Mac users lighting effects, music sync and control of the keyboard's built-in effects.
 
@@ -13,6 +13,8 @@ An **unofficial** macOS app for the AULA F75 keyboard. AULA's configuration soft
 - **Presets** and colour palettes, plus speed, sensitivity and master brightness
 - **Built-in effects:** switch between the 18 effects stored on the keyboard
 - **Live preview** using the F75's key layout
+- **Codex status lighting** for working, permission requests, completion, errors and interruptions
+- **Chinese and English interface**, selectable from the app or menu bar
 - **Menu bar control**, so lighting keeps running when the window is closed
 
 ## Requirements
@@ -25,7 +27,7 @@ Tested only on one F75 (USB `258a:010c`, dongle `3554:fa09`, Bluetooth `3554:fa0
 ## Install
 
 1. Download the DMG from [Releases](https://github.com/raghavt20/aula-f75-macos/releases).
-2. Drag **F75 Music** to **Applications**.
+2. Drag **F75 Light Studio** to **Applications**.
 3. The app isn't notarized by Apple, so macOS blocks it the first time. Try to open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
 ### Permissions
@@ -37,7 +39,7 @@ Tested only on one F75 (USB `258a:010c`, dongle `3554:fa09`, Bluetooth `3554:fa0
 
 Quit and reopen the app after granting a permission. Audio and key presses are processed live and aren't stored or sent anywhere.
 
-If a new version stops connecting, remove F75 Music from those two lists and grant access again.
+If a new version stops connecting, remove F75 Light Studio from those two lists and grant access again.
 
 ## Connections
 
@@ -63,9 +65,11 @@ Built-in effects are drawn by the keyboard itself, so they stay smooth on any co
 Requires the Xcode command line tools.
 
 ```sh
-./build.sh       # builds "F75 Music.app"
-./make-dmg.sh    # builds dist/F75-Music-1.0.dmg
+./build.sh       # builds "F75 Light Studio.app"
+./make-dmg.sh    # builds dist/F75-Light-Studio-1.0.dmg
 ```
+
+The app bundle includes `Contents/Helpers/F75CodexApprovalHook` for Codex `PermissionRequest` events. Configure Codex's `hooks.json` to run that helper. The app reads local VS Code Codex session metadata to detect work status; prompt text and command output aren't stored.
 
 Ad-hoc signed builds look like a new app to macOS each time, so permissions must be granted again after each rebuild. To avoid that, sign with a local certificate:
 
@@ -81,7 +85,7 @@ SIGN_ID="Your Certificate Name" ./build.sh
 - **Lighting profile backup:** `~/Library/Application Support/F75Music/led_profile_backup.bin`. To write it back to the keyboard, quit the app, connect by cable or dongle, and run:
 
   ```sh
-  open "/Applications/F75 Music.app" --args --led-restore
+  open "/Applications/F75 Light Studio.app" --args --led-restore
   ```
 
 ## How it works

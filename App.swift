@@ -1,8 +1,12 @@
-// F75 Music — SwiftUI front end.
+// F75 Light Studio — SwiftUI front end.
 
 import SwiftUI
 import AppKit
 import IOKit.hid
+
+private var appName: String {
+    L10n.text("F75 Light Studio")
+}
 
 // MARK: - Engine
 
@@ -22,7 +26,6 @@ final class Engine: ObservableObject {
     @Published private(set) var connected = false
     @Published private(set) var link: Connection?
     @Published private(set) var running = false
-    @Published private(set) var testing = false
     @Published private(set) var listening = false     // system audio is being captured
     @Published private(set) var status = ""
     @Published private(set) var onboardEffect: Int?      // firmware id currently set on the keyboard
@@ -31,6 +34,16 @@ final class Engine: ObservableObject {
         didSet { UserDefaults.standard.set(onboardChoice, forKey: "onboardChoice") }
     }
     @Published private(set) var keyColors = [RGB](repeating: .black, count: keys.count)
+    @Published private(set) var aiStatus: AIStatus = .idle
+    @Published var followCodex = UserDefaults.standard.object(forKey: "followCodex") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(followCodex, forKey: "followCodex")
+            if followCodex { startCodexMonitor() } else { codexMonitor?.stop(); showAI(.idle) }
+        }
+    }
+    @Published var aiBrightness = 1.0 { didSet { updateAISettings() } }
+    @Published var aiSpeed = 1.0 { didSet { updateAISettings() } }
+    var showingAI: Bool { aiStatus != .idle }
 
     @Published var layers: Set<LayerKind> { didSet { save() } }
     @Published var palette: Palette { didSet { save() } }
@@ -65,7 +78,7 @@ final class Engine: ObservableObject {
             log("audio stopped: \(err)")
             DispatchQueue.main.async {
                 self?.listening = false
-                self?.status = "Audio capture stopped (\(err.localizedDescription)). Effects keep running; press Stop/Start to retry."
+                self?.status = L10n.text("Audio capture stopped (%@). Effects keep running; press Stop/Start to retry.", err.localizedDescription)
             }
         }
         return t
@@ -74,6 +87,8 @@ final class Engine: ObservableObject {
     // render-thread state
     private let queue = DispatchQueue(label: "render")
     private var timer: DispatchSourceTimer?
+    private var playbackID = 0
+    private var aiSettings = (brightness: 1.0, speed: 1.0)
     private let settingsLock = NSLock()
     private var settings = EffectSettings()
     private let extractor = FeatureExtractor(bands: Engine.bandCount)
@@ -81,13 +96,13 @@ final class Engine: ObservableObject {
     private var hue = 0.0
     private var failures = 0
     private var tick = 0
-    // wireless: a separate sender that always transmits the newest frame and drops stale ones
+    // Keep at most one waiting frame while the device is busy.
     private let sendQueue = DispatchQueue(label: "send")
     private let pendingLock = NSLock()
-    private var pending: [UInt8]?
-    private var sending = false
+    private var pending: (id: Int, send: () -> Bool)?
     private var watchdog: Timer?
     private var activity: NSObjectProtocol?
+    private var codexMonitor: CodexMonitor?
 
     private init() {
         let d = UserDefaults.standard
@@ -105,6 +120,7 @@ final class Engine: ObservableObject {
         if IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) != kIOHIDAccessTypeGranted { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
         connect()
         keyWatcher.start()
+        if followCodex { startCodexMonitor() }
         let args = CommandLine.arguments
         if args.contains("--led-read") {
             DispatchQueue.global().async { _ = self.kb.backupLEDProfile() }
@@ -114,7 +130,7 @@ final class Engine: ObservableObject {
         }
         // Auto-connect when the keyboard appears (plugged in, woken up, released by a VM, …)
         watchdog = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
-            guard let self, !self.connected, !self.running, !self.testing else { return }
+            guard let self, !self.connected, !self.running else { return }
             self.connect(quiet: true)
         }
     }
@@ -149,35 +165,35 @@ final class Engine: ObservableObject {
             }
             if !quiet || onboardEffect == nil { refreshOnboard() }
             status = l == .usb
-                ? "Connected over USB"
-                : "Connected over \(l.rawValue). Wireless is slower than the cable, so the lights update a few times a second."
+                ? L10n.text("Connected over USB")
+                : L10n.text("Connected over %@. Wireless is slower than the cable, so the lights update a few times a second.", L10n.text(l.rawValue))
         case .notFound:
             connected = false; link = nil
-            if !quiet { status = "Keyboard not found. Turn it on (USB cable, Bluetooth or 2.4 GHz) and make sure it isn't attached to a VM." }
+            if !quiet { status = L10n.text("Keyboard not found. Turn it on (USB cable, Bluetooth or 2.4 GHz) and make sure it isn't attached to a VM.") }
         case .notPermitted:
             connected = false; link = nil
-            status = "macOS blocked access to the keyboard. Allow F75 Music under System Settings → Privacy & Security → Input Monitoring, then reopen the app."
+            status = L10n.text("Allow %@ under System Settings → Privacy & Security → Input Monitoring, then reopen the app.", appName)
         }
     }
 
     /// Switch the keyboard's own effect. App lighting is stopped so the built-in effect is visible.
     func applyOnboard() {
-        guard connected, !applyingOnboard else { return }
+        guard connected, !applyingOnboard, !showingAI else { return }
         let id = onboardChoice
-        let name = onboardEffects.first { $0.id == id }?.name ?? "effect \(id)"
+        let name = L10n.text(onboardEffects.first { $0.id == id }?.name ?? "effect \(id)")
         if running { stop() }
         applyingOnboard = true
-        status = "Setting built-in effect: \(name)…"
+        status = L10n.text("Setting built-in effect: %@…", name)
         DispatchQueue.global().async {
             usleep(150_000)   // let the stop/clear go out first
             let ok = self.kb.setOnboardEffect(UInt8(id))
             DispatchQueue.main.async {
                 self.applyingOnboard = false
                 if ok { self.onboardEffect = id }
-                self.status = ok ? "Keyboard is now running its built-in “\(name)” effect. Start lighting again to switch back to the app's effects."
+                self.status = ok ? L10n.text("Keyboard is now running its built-in “%@” effect. Start lighting again to switch back to the app's effects.", name)
                                  : (self.link == .bluetooth
-                                    ? "Couldn't change the built-in effect. Connect once with the USB cable or 2.4 GHz dongle so the app can save your lighting profile, then try again over Bluetooth."
-                                    : "Couldn't change the built-in effect (see ~/Library/Logs/F75Music.log).")
+                                    ? L10n.text("Couldn't change the built-in effect. Connect once with the USB cable or 2.4 GHz dongle so the app can save your lighting profile, then try again over Bluetooth.")
+                                    : L10n.text("Couldn't change the built-in effect (see ~/Library/Logs/F75Music.log)."))
             }
         }
     }
@@ -191,89 +207,141 @@ final class Engine: ObservableObject {
         }
     }
 
+    private func updateAISettings() {
+        settingsLock.lock()
+        aiSettings = (aiBrightness, aiSpeed)
+        settingsLock.unlock()
+    }
+
+    private func startCodexMonitor() {
+        guard codexMonitor == nil else { return }
+        let monitor = CodexMonitor { [weak self] status in
+            guard let self, self.followCodex else { return }
+            self.showAI(status)
+        }
+        codexMonitor = monitor
+        monitor.start()
+    }
+
+    /// AI temporarily owns the lights. Keep the previous RGB/audio session
+    /// alive so returning to idle can resume it without a second audio tap.
+    func showAI(_ next: AIStatus) {
+        guard !applyingOnboard else { return }
+        if next == .idle {
+            guard showingAI else { return }
+            aiStatus = .idle
+            if running {
+                startTimer()
+            } else {
+                stopTimer()
+                keyColors = Array(repeating: .black, count: keys.count)
+                if connected { sendQueue.async { self.kb.clear() } }
+            }
+            return
+        }
+        aiStatus = next
+        startTimer()
+    }
+
     func toggle() { running ? stop() : start() }
 
     func start() {
+        guard !showingAI, !applyingOnboard else { return }
         if !connected { connect(); guard connected else { return } }
         running = true
         startTimer()   // keyboard effects run straight away, even before/without audio
-        status = "Running (\(link?.rawValue ?? "")). Starting audio capture…"
+        status = L10n.text("Running (%@). Starting audio capture…", L10n.text(link?.rawValue ?? ""))
         Task {
             do {
                 try await tap.start()
                 await MainActor.run {
                     self.listening = true
-                    self.status = "Running (\(self.link?.rawValue ?? "")) · listening to system audio"
+                    self.status = L10n.text("Running (%@) · listening to system audio", L10n.text(self.link?.rawValue ?? ""))
                 }
             } catch {
                 log("audio start failed: \(error)")
                 await MainActor.run {
                     self.listening = false
-                    self.status = "Running, but can't capture audio, so music effects stay quiet. Allow F75 Music under Privacy & Security → Screen & System Audio Recording, then quit and reopen. (\(error.localizedDescription))"
+                    self.status = L10n.text("Running, but can't capture audio, so music effects stay quiet. Allow %@ under Privacy & Security → Screen & System Audio Recording, then quit and reopen. (%@)", appName, error.localizedDescription)
                 }
             }
         }
     }
 
     func stop() {
+        aiStatus = .idle
         stopTimer()
         running = false
         listening = false
         keyColors = [RGB](repeating: .black, count: keys.count)
-        status = connected ? "Stopped" : status
+        status = connected ? L10n.text("Stopped") : status
         sendQueue.async { self.kb.clear() }
         Task { await tap.stop() }
     }
 
-    func runTest() {
-        guard !running, !testing, !applyingOnboard else { return }
-        if !connected { connect(); guard connected else { return } }
-        testing = true
-        status = "Testing: red → green → blue"
-        log("LED test: link=\(link?.rawValue ?? "unknown") packetLimit=\(kb.wirelessPackets)")
-        sendQueue.async {
-            var ok = true
-            for c in [(255, 0, 0), (0, 255, 0), (0, 0, 255)] as [(UInt8, UInt8, UInt8)] {
-                let f = solidFrame(c.0, c.1, c.2)
-                let end = Date().addingTimeInterval(1.2)
-                while Date() < end && ok { ok = self.kb.send(f); usleep(20_000) }
-            }
-            self.kb.clear()
-            log("LED test: sent=\(ok)")
-            DispatchQueue.main.async {
-                self.testing = false
-                if ok { self.status = "Test done" } else { self.connected = false; self.status = "Keyboard stopped responding" }
-            }
-        }
-    }
-
     /// Called on quit: hand the lights back to the keyboard's own effect.
     func shutdown() {
+        codexMonitor?.stop()
         stopTimer()
         sendQueue.sync { kb.clear() }
     }
 
     private func startTimer() {
         stopTimer()
+        let id = playbackID
+        let previewOnly = !connected
+        var effect = AIEffect(aiStatus)
         // Keep macOS (App Nap / timer coalescing) from throttling us while the window is hidden.
         activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .latencyCritical],
             reason: "Driving keyboard lighting")
         let t = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
         t.schedule(deadline: .now(), repeating: .milliseconds(20), leeway: .milliseconds(2))
-        t.setEventHandler { [weak self] in self?.frame() }
+        t.setEventHandler { [weak self] in
+            guard let self, !effect.finished else { return }
+            if effect.status == .idle {
+                self.frame(id: id)
+                return
+            }
+            self.settingsLock.lock()
+            let settings = self.aiSettings
+            self.settingsLock.unlock()
+            let colour = effect.sample(at: ProcessInfo.processInfo.systemUptime,
+                                       brightness: settings.brightness, speed: settings.speed)
+            if effect.finished {
+                self.onPlayback(id) { $0.showAI(.idle) }
+                return
+            }
+            _ = self.keyWatcher.drain()
+            if !previewOnly { self.submit(id: id) { [kb = self.kb] in kb.sendSolid(colour) } }
+            self.onPlayback(id) { $0.keyColors = Array(repeating: colour, count: keys.count) }
+        }
         t.resume()
         timer = t
     }
 
     private func stopTimer() {
+        playbackID += 1
         timer?.cancel()
         timer = nil
+        // Drain any render in progress before discarding a queued frame.
+        queue.sync { }
+        failures = 0
+        pendingLock.lock()
+        pending = nil
+        pendingLock.unlock()
         if let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
     }
 
+    private func onPlayback(_ id: Int, _ action: @escaping (Engine) -> Void) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.playbackID == id else { return }
+            action(self)
+        }
+    }
+
     // runs on `queue` every 20 ms
-    private func frame() {
+    private func frame(id: Int) {
         settingsLock.lock(); let s = settings; settingsLock.unlock()
         var f = extractor.update(db: analyzer.bands(Engine.bandCount), gain: s.gain)
         f.presses = keyWatcher.drain()
@@ -281,53 +349,45 @@ final class Engine: ObservableObject {
         let ctx = LayerContext(palette: s.palette, mono: s.mono, speed: s.speed, hue: hue, wireless: kb.link == .bluetooth)
         let colors = mixer.render(f, layers: Array(s.layers), levels: s.layerLevels, context: ctx)
         let out = Mixer.frame(colors, brightness: s.brightness)
-        if kb.link == .usb {
-            noteResult(kb.send(out), limit: 25)
-        } else {
-            submitWireless(out)
-        }
+        submit(id: id) { [kb] in kb.send(out) }
         tick += 1
         if tick % 2 == 0 {
             let b = s.brightness
             let preview = colors.map { $0 * b }
-            DispatchQueue.main.async { self.keyColors = preview }
+            onPlayback(id) { $0.keyColors = preview }
         }
     }
 
-    /// Queue the newest frame; if the radio is still busy with the previous one, this replaces it.
-    private func submitWireless(_ frame: [UInt8]) {
+    /// Serialise device writes with clear/test commands. Replacing a waiting
+    /// frame keeps slow wireless links in sync with the current animation.
+    private func submit(id: Int, send: @escaping () -> Bool) {
         pendingLock.lock()
-        pending = frame
-        let start = !sending
-        if start { sending = true }
+        let schedule = pending == nil
+        pending = (id, send)
         pendingLock.unlock()
-        guard start else { return }
+        guard schedule else { return }
         sendQueue.async { [weak self] in
             guard let self else { return }
-            while true {
-                self.pendingLock.lock()
-                guard let f = self.pending, self.timer != nil else {
-                    self.sending = false; self.pendingLock.unlock(); return
-                }
-                self.pending = nil
+            self.pendingLock.lock()
+            guard let latest = self.pending, latest.id == id else {
                 self.pendingLock.unlock()
-                let ok = self.kb.send(f)
-                self.queue.async { self.noteResult(ok, limit: 5) }
+                return
             }
+            self.pending = nil
+            self.pendingLock.unlock()
+            let ok = latest.send()
+            self.onPlayback(id) { $0.noteResult(ok) }
         }
     }
 
-    // runs on `queue`
-    private func noteResult(_ ok: Bool, limit: Int) {
+    private func noteResult(_ ok: Bool) {
         if ok { failures = 0; return }
         failures += 1
-        if failures == limit {
-            DispatchQueue.main.async {
-                self.stop()
-                self.connected = false
-                self.link = nil
-                self.status = "Keyboard stopped responding (turned off, out of range, or grabbed by a VM). It will reconnect automatically."
-            }
+        if failures == (link == .usb ? 25 : 5) {
+            stop()
+            connected = false
+            link = nil
+            status = L10n.text("Keyboard stopped responding (turned off, out of range, or grabbed by a VM). It will reconnect automatically.")
         }
     }
 }
@@ -391,7 +451,7 @@ struct LayerRow: View {
             Slider(value: Binding(get: { engine.level(kind) }, set: { engine.layerLevels[kind] = $0 }), in: 0.05...1)
                 .controlSize(.small)
                 .disabled(!on)
-                .help("Brightness of \(kind.label) in the mix")
+                .help(L10n.text("Brightness of %@ in the mix", kind.label))
             Text("\(Int(engine.level(kind) * 100))%")
                 .font(.caption).monospacedDigit()
                 .foregroundStyle(on ? .secondary : .tertiary)
@@ -402,6 +462,7 @@ struct LayerRow: View {
 
 struct ContentView: View {
     @ObservedObject var engine = Engine.shared
+    @ObservedObject private var localization = LocalizationSettings.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -411,7 +472,7 @@ struct ContentView: View {
                     Text("AULA F75").font(.headline)
                     HStack(spacing: 6) {
                         Circle().fill(engine.connected ? Color.green : Color.red).frame(width: 8, height: 8)
-                        Text(engine.connected ? "Connected · \(engine.link?.rawValue ?? "")" : "Not connected")
+                        Text(engine.connected ? L10n.text("Connected · %@", L10n.text(engine.link?.rawValue ?? "")) : L10n.text("Not connected"))
                             .font(.caption).foregroundStyle(.secondary)
                         if engine.listening {
                             Image(systemName: "waveform").font(.caption).foregroundStyle(.green).help("Listening to system audio")
@@ -420,24 +481,72 @@ struct ContentView: View {
                 }
                 Spacer()
                 Button("Reconnect") { engine.connect() }
-                    .disabled(engine.running || engine.testing)
+                    .disabled(engine.running || engine.showingAI || engine.applyingOnboard)
+            }
+
+            HStack {
+                Spacer()
+                Picker("Language", selection: $localization.language) {
+                    Text("中文").tag(AppLanguage.simplifiedChinese)
+                    Text("English").tag(AppLanguage.english)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 156)
             }
 
             KeyboardPreview(colors: engine.keyColors)
 
+            aiControls
+            musicControls
+
+            Text(engine.showingAI && engine.connected ? L10n.text("Return to idle to resume previous lighting.") : engine.status)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(20)
+        .frame(width: 440)
+        .environment(\.locale, localization.language.locale)
+    }
+
+    private var aiControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Codex status").font(.headline)
+                Spacer()
+                Circle().fill(engine.showingAI ? Color(engine.aiStatus.colour) : .secondary)
+                    .frame(width: 9, height: 9)
+                Text(engine.aiStatus.displayName).fontWeight(.medium)
+            }
+            GroupBox {
+                Toggle("Follow Codex", isOn: $engine.followCodex)
+                    .padding(6)
+            }
+            Form {
+                slider("Brightness", value: $engine.aiBrightness, range: 0.1...1, text: "\(Int(engine.aiBrightness * 100))%")
+                slider("Speed", value: $engine.aiSpeed, range: 0.5...2, text: String(format: "%.1f×", engine.aiSpeed))
+            }
+            .formStyle(.columns)
+        }
+        .disabled(engine.applyingOnboard)
+    }
+
+    private var musicControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
             Button(action: engine.toggle) {
-                Label(engine.running ? "Stop" : "Start lighting", systemImage: engine.running ? "stop.fill" : "play.fill")
+                Label(L10n.text(engine.running ? "Stop" : "Start lighting"), systemImage: engine.running ? "stop.fill" : "play.fill")
                     .frame(maxWidth: .infinity)
             }
             .controlSize(.large)
             .buttonStyle(.borderedProminent)
             .tint(engine.running ? .red : .accentColor)
-            .disabled(engine.testing)
+            .disabled(engine.applyingOnboard)
 
             Picker("Preset", selection: Binding(
                 get: { engine.presetName },
                 set: { name in if let p = presets.first(where: { $0.name == name }) { engine.apply(p) } })) {
-                ForEach(presets) { Text($0.name).tag($0.name) }
+                ForEach(presets) { Text(L10n.text($0.name)).tag($0.name) }
                 if engine.presetName == "Custom" { Divider(); Text("Custom").tag("Custom") }
             }
 
@@ -469,10 +578,9 @@ struct ContentView: View {
                         HStack {
                             Text("Smooth").font(.caption).foregroundStyle(.secondary)
                             Slider(value: $engine.wirelessPackets, in: 1...(engine.link == .dongle ? 14 : 8), step: 1)
-                                .disabled(engine.testing)
                             Text("Detailed").font(.caption).foregroundStyle(.secondary)
                             let count = Int(engine.wirelessPackets)
-                            Text(count == 1 ? "1 packet" : "\(count) packets")
+                            Text(count == 1 ? L10n.text("1 packet") : L10n.text("%d packets", count))
                                 .monospacedDigit().frame(width: 76, alignment: .trailing)
                         }
                     }
@@ -486,12 +594,12 @@ struct ContentView: View {
                     HStack {
                         Picker("", selection: $engine.onboardChoice) {
                             ForEach(onboardEffects) { e in
-                                Text(e.name + (e.reactive ? "  ⌨︎" : "") + (engine.onboardEffect == e.id ? "  ✓" : "")).tag(e.id)
+                                Text(L10n.text(e.name) + (e.reactive ? "  ⌨︎" : "") + (engine.onboardEffect == e.id ? "  ✓" : "")).tag(e.id)
                             }
                         }
                         .labelsHidden()
-                        Button(engine.applyingOnboard ? "Applying…" : "Apply", action: engine.applyOnboard)
-                            .disabled(!engine.connected || engine.applyingOnboard || engine.testing)
+                        Button(L10n.text(engine.applyingOnboard ? "Applying…" : "Apply"), action: engine.applyOnboard)
+                            .disabled(!engine.connected || engine.applyingOnboard)
                     }
                     Text("Smooth on any connection and needs no app, but can't be mixed with the effects above: the keyboard shows it whenever app lighting is stopped. ⌨︎ = reacts to typing.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -500,25 +608,13 @@ struct ContentView: View {
                 .padding(4)
             }
 
-            HStack {
-                Button("Test LEDs", action: engine.runTest)
-                    .disabled(engine.running || engine.testing || engine.applyingOnboard)
-                Spacer()
-                Text("Effects mix: tick any combination")
-                    .font(.caption).foregroundStyle(.tertiary)
-            }
-
-            Text(engine.status)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text("Effects mix: tick any combination")
+                .font(.caption).foregroundStyle(.tertiary)
         }
-        .padding(20)
-        .frame(width: 440)
     }
 
     private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, text: String) -> some View {
-        LabeledContent(title) {
+        LabeledContent(L10n.text(title)) {
             HStack {
                 Slider(value: value, in: range)
                 Text(text).monospacedDigit().frame(width: 40, alignment: .trailing)
@@ -537,16 +633,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct MenuBarMenu: View {
     @ObservedObject var engine = Engine.shared
+    @ObservedObject private var localization = LocalizationSettings.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Text(engine.connected ? "AULA F75 · \(engine.link?.rawValue ?? "")" : "AULA F75 · not connected")
+        Text(engine.connected ? L10n.text("AULA F75 · %@", L10n.text(engine.link?.rawValue ?? "")) : L10n.text("AULA F75 · not connected"))
         Divider()
-        Button(engine.running ? "Stop lighting" : "Start lighting") { engine.toggle() }
-            .disabled(engine.testing || (!engine.connected && !engine.running))
+        Picker("Language", selection: $localization.language) {
+            Text("中文").tag(AppLanguage.simplifiedChinese)
+            Text("English").tag(AppLanguage.english)
+        }
+        Divider()
+        Toggle("Follow Codex", isOn: $engine.followCodex)
+        Button(L10n.text(engine.running ? "Stop lighting" : "Start lighting")) { engine.toggle() }
+            .disabled(engine.applyingOnboard || (!engine.connected && !engine.running))
         Menu("Preset") {
             ForEach(presets) { p in
-                Button((engine.presetName == p.name ? "✓ " : "") + p.name) { engine.apply(p) }
+                Button((engine.presetName == p.name ? "✓ " : "") + L10n.text(p.name)) { engine.apply(p) }
             }
         }
         Button("Show window") {
@@ -554,7 +657,7 @@ struct MenuBarMenu: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         Divider()
-        Button("Quit F75 Music") { NSApp.terminate(nil) }
+        Button(L10n.text("Quit %@", appName)) { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }
@@ -563,17 +666,18 @@ struct MenuBarMenu: View {
 struct F75MusicApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @ObservedObject private var engine = Engine.shared
+    @ObservedObject private var localization = LocalizationSettings.shared
 
     var body: some Scene {
-        Window("F75 Music", id: "main") {
+        Window(appName, id: "main") {
             ContentView()
         }
         .windowResizability(.contentSize)
 
         MenuBarExtra {
-            MenuBarMenu()
+            MenuBarMenu().environment(\.locale, localization.language.locale)
         } label: {
-            Image(systemName: engine.running ? "waveform" : "keyboard")
+            Image(systemName: engine.showingAI ? "lightbulb.fill" : (engine.running ? "waveform" : "keyboard"))
         }
     }
 }

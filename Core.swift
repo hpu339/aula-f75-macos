@@ -133,6 +133,18 @@ final class F75 {
         return sendLocked(frame)
     }
 
+    /// One colour plus the 80 LED indices fits in six packets, with no
+    /// palette quantisation or dependence on the mixed-effects slider.
+    func sendSolid(_ colour: RGB) -> Bool {
+        let c = colour.clamped
+        let r = UInt8(c.r * 255), g = UInt8(c.g * 255), b = UInt8(c.b * 255)
+        lock.lock(); defer { lock.unlock() }
+        if link == .usb { return sendUSB(solidFrame(r, g, b)) }
+        if r == 0 && g == 0 && b == 0 { return sendWireless([0, 0, 0, 0], sub: 1) }
+        let data = [r, g, b, UInt8(keys.count)] + keys.map { UInt8($0.led) }
+        return sendWireless(data, sub: 1)
+    }
+
     /// Ask the keyboard to leave music mode (wireless) / clear the music layer (USB).
     func clear() {
         lock.lock(); defer { lock.unlock() }
@@ -471,7 +483,7 @@ final class AudioTap: NSObject, SCStreamOutput, SCStreamDelegate {
         if stream != nil { return }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard let display = content.displays.first else {
-            throw NSError(domain: "F75Music", code: 1, userInfo: [NSLocalizedDescriptionKey: "No display found"])
+            throw NSError(domain: "F75Music", code: 1, userInfo: [NSLocalizedDescriptionKey: L10n.text("No display found")])
         }
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let cfg = SCStreamConfiguration()

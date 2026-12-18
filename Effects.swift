@@ -26,7 +26,7 @@ enum Palette: String, CaseIterable, Identifiable {
     case rainbow, heat, ocean, sunset, neon, mono
     var id: Self { self }
     var label: String {
-        ["rainbow": "Rainbow", "heat": "Heat", "ocean": "Ocean", "sunset": "Sunset", "neon": "Neon", "mono": "Single colour"][rawValue]!
+        L10n.text(["rainbow": "Rainbow", "heat": "Heat", "ocean": "Ocean", "sunset": "Sunset", "neon": "Neon", "mono": "Single colour"][rawValue]!)
     }
 
     /// Colour at position t (0…1, wraps), full brightness.
@@ -119,15 +119,15 @@ enum LayerKind: String, CaseIterable, Identifiable {
     var id: Self { self }
     var label: String {
         switch self {
-        case .solid: return "Static"
-        case .breathing: return "Breathing"
-        case .wave: return "Wave"
-        case .starry: return "Starry"
-        case .typing: return "Typing Ripple"
-        case .spectrum: return "Spectrum"
-        case .ripple: return "Beat Ripple"
-        case .pulse: return "Pulse"
-        case .rain: return "Rain"
+        case .solid: return L10n.text("Static")
+        case .breathing: return L10n.text("Breathing")
+        case .wave: return L10n.text("Wave")
+        case .starry: return L10n.text("Starry")
+        case .typing: return L10n.text("Typing Ripple")
+        case .spectrum: return L10n.text("Spectrum")
+        case .ripple: return L10n.text("Beat Ripple")
+        case .pulse: return L10n.text("Pulse")
+        case .rain: return L10n.text("Rain")
         }
     }
     var musical: Bool { [.spectrum, .ripple, .pulse, .rain].contains(self) }
@@ -142,15 +142,15 @@ enum LayerKind: String, CaseIterable, Identifiable {
     }
     var help: String {
         switch self {
-        case .solid:     return "Whole board in the palette colours"
-        case .breathing: return "Slowly fades in and out"
-        case .wave:      return "Colours flow across the board (faster when music is loud)"
-        case .starry:    return "Keys twinkle like stars (more with treble)"
-        case .typing:    return "A ring spreads from every key you press"
-        case .spectrum:  return "Bars rise with each frequency band, bass on the left"
-        case .ripple:    return "A ring spreads from a random key on every beat"
-        case .pulse:     return "The whole board flashes with the bass"
-        case .rain:      return "Drops fall down the columns on beats and hi-hats"
+        case .solid:     return L10n.text("Whole board in the palette colours")
+        case .breathing: return L10n.text("Slowly fades in and out")
+        case .wave:      return L10n.text("Colours flow across the board (faster when music is loud)")
+        case .starry:    return L10n.text("Keys twinkle like stars (more with treble)")
+        case .typing:    return L10n.text("A ring spreads from every key you press")
+        case .spectrum:  return L10n.text("Bars rise with each frequency band, bass on the left")
+        case .ripple:    return L10n.text("A ring spreads from a random key on every beat")
+        case .pulse:     return L10n.text("The whole board flashes with the bass")
+        case .rain:      return L10n.text("Drops fall down the columns on beats and hi-hats")
         }
     }
     func make() -> Layer {
