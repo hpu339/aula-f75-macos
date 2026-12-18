@@ -143,9 +143,9 @@ final class Engine: ObservableObject {
             connected = true
             link = l
             if l != .usb {
-                // Separate detail setting per link: Bluetooth ~33 packets/s, 2.4 GHz dongle ~330 packets/s.
+                // A single colour across 80 keys takes six packets. Bluetooth defaults to extra colour detail.
                 wirelessPackets = UserDefaults.standard.object(forKey: "wirelessPackets.\(l.rawValue)") as? Double
-                    ?? (l == .dongle ? 6 : 2)
+                    ?? (l == .dongle ? 6 : 8)
             }
             if !quiet || onboardEffect == nil { refreshOnboard() }
             status = l == .usb

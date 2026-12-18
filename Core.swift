@@ -337,12 +337,6 @@ final class F75 {
         set { lock.lock(); _wirelessPackets = max(1, min(14, newValue)); lock.unlock() }
     }
     private var _wirelessPackets = 2
-    /// Wireless key numbering vs. the KB.ini LED index (measured: the keyboard lights index+1).
-    var wirelessLedOffset: Int {
-        get { lock.lock(); defer { lock.unlock() }; return _wirelessLedOffset }
-        set { lock.lock(); _wirelessLedOffset = newValue; lock.unlock() }
-    }
-    private var _wirelessLedOffset = -1   // verified on the 2.4 GHz link: W A S D sent as index-1 light W A S D
 
     /// LED-indexed RGB -> groups of [R, G, B, count, led...] that fit the packet budget.
     /// Colours are simplified (3 hue levels per channel x 3 brightness levels) so keys share groups,
@@ -371,7 +365,8 @@ final class F75 {
             let cost = groups[l.color] == nil ? 5 : 1
             if size + cost > budget { continue }
             if groups[l.color] == nil { order.append(l.color); groups[l.color] = [] }
-            groups[l.color]!.append(UInt8(truncatingIfNeeded: Int(l.led) + _wirelessLedOffset))
+            // Use the original key matrix on both wireless links, including Esc at index 0.
+            groups[l.color]!.append(l.led)
             size += cost
         }
         var out: [UInt8] = []
