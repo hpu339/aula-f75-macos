@@ -1,5 +1,7 @@
 # AULU F75 Light
 
+[中文安装与 Codex 设置](RELEASE_NOTES.md#简体中文) · [English setup guide](RELEASE_NOTES.md#english) · [Releases](https://github.com/hpu339/aula-f75-macos/releases)
+
 An **unofficial** macOS app for the AULA F75 keyboard. AULA's configuration software is Windows-only; this app gives Mac users lighting effects, music sync and control of the keyboard's built-in effects.
 
 > This is an independent community project. It is not affiliated with, endorsed by, or supported by AULA. "AULA" and "F75" are used only to say which keyboard this works with. Use it at your own risk.
@@ -26,7 +28,7 @@ Tested only on one F75 (USB `258a:010c`, dongle `3554:fa09`, Bluetooth `3554:fa0
 
 ## Install
 
-1. Download the DMG from [Releases](https://github.com/raghavt20/aula-f75-macos/releases).
+1. Download the DMG from [AULU F75 Light Releases](https://github.com/hpu339/aula-f75-macos/releases).
 2. Drag **AULU F75 Light** to **Applications**.
 3. The app isn't notarized by Apple, so macOS blocks it the first time. Try to open it, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
 
@@ -55,7 +57,7 @@ Built-in effects are drawn by the keyboard itself, so they stay smooth on any co
 
 - **App effects and built-in effects can't be combined.** While the app streams lighting, keys outside the frame go dark. The built-in effect returns when you stop.
 - **Typing Ripple doesn't see keys while secure input is on,** for example in password fields or in iTerm with Secure Keyboard Entry enabled.
-- **USB key positions aren't verified yet.** The key numbering was confirmed over 2.4 GHz only, so effects over the cable could be offset by one row.
+- **Wireless key mapping** can vary. On one F75, C, V, N, M, ↓ and → sometimes lit incorrectly over 2.4 GHz. USB and Bluetooth worked on that keyboard.
 - **Changing a built-in effect over Bluetooth** needs a lighting profile saved from an earlier cable or dongle connection. macOS drops some of the keyboard's Bluetooth replies, so the app can't read the live profile there. Any lighting settings changed since that save, such as with Fn keys, are overwritten.
 - Only the built-in effect can be changed. Its brightness, speed and colour can't be set from the app yet.
 - Not every built-in effect has been individually tested.
