@@ -1,12 +1,11 @@
 #!/bin/zsh
-# Builds "F75 Light Studio.app" next to this script.
+# Builds "AULU F75 Light.app" next to this script.
 #   ./build.sh                   universal app, ad-hoc signed
 #   SIGN_ID="My Cert" ./build.sh sign with a local certificate, so macOS keeps
 #                                privacy permissions across rebuilds
 set -e
 cd "$(dirname "$0")"
-NAME="F75 Light Studio"
-NAME_ZH="F75 灯效工作台"
+NAME="AULU F75 Light"
 BUNDLE_ID="local.f75music"
 APP="$NAME.app"
 VERSION="1.0"
@@ -17,9 +16,9 @@ trap 'rm -rf "$TMP"' EXIT
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 for arch in arm64 x86_64; do
-    swiftc -O -parse-as-library -target "$arch-apple-macos13.0" "${SOURCES[@]}" -o "$TMP/F75Music-$arch"
+    swiftc -O -parse-as-library -target "$arch-apple-macos13.0" "${SOURCES[@]}" -o "$TMP/AULUF75Light-$arch"
 done
-lipo -create "$TMP/F75Music-arm64" "$TMP/F75Music-x86_64" -output "$APP/Contents/MacOS/F75Music"
+lipo -create "$TMP/AULUF75Light-arm64" "$TMP/AULUF75Light-x86_64" -output "$APP/Contents/MacOS/AULUF75Light"
 
 mkdir -p "$APP/Contents/Helpers"
 for arch in arm64 x86_64; do
@@ -35,7 +34,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>$NAME</string>
     <key>CFBundleDisplayName</key><string>$NAME</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
-    <key>CFBundleExecutable</key><string>F75Music</string>
+    <key>CFBundleExecutable</key><string>AULUF75Light</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
@@ -49,10 +49,7 @@ PLIST
 
 mkdir -p "$APP/Contents/Resources/zh-Hans.lproj"
 cp zh-Hans.lproj/Localizable.strings "$APP/Contents/Resources/zh-Hans.lproj/Localizable.strings"
-cat > "$APP/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<STRINGS
-"CFBundleName" = "$NAME_ZH";
-"CFBundleDisplayName" = "$NAME_ZH";
-STRINGS
+cp AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 codesign --force --sign "${SIGN_ID:--}" --identifier local.f75music.codex-approval "$APP/Contents/Helpers/F75CodexApprovalHook"
 codesign --force --sign "${SIGN_ID:--}" --identifier "$BUNDLE_ID" "$APP"

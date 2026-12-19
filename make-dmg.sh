@@ -1,14 +1,14 @@
 #!/bin/zsh
-# Builds the app and packages it as dist/F75-Light-Studio-<version>.dmg.
+# Builds the app and packages it as dist/AULU-F75-Light-<version>.dmg.
 set -e
 cd "$(dirname "$0")"
 VERSION="1.0"
 ./build.sh
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
-ditto "F75 Light Studio.app" "$STAGE/F75 Light Studio.app"
+ditto "AULU F75 Light.app" "$STAGE/AULU F75 Light.app"
 ln -s /Applications "$STAGE/Applications"
 mkdir -p dist
-rm -f "dist/F75-Light-Studio-$VERSION.dmg"
-hdiutil create -quiet -volname "F75 Light Studio $VERSION" -srcfolder "$STAGE" -ov -format UDZO "dist/F75-Light-Studio-$VERSION.dmg"
-echo "Built $PWD/dist/F75-Light-Studio-$VERSION.dmg"
+rm -f "dist/AULU-F75-Light-$VERSION.dmg"
+hdiutil create -quiet -volname "AULU F75 Light $VERSION" -srcfolder "$STAGE" -ov -format UDZO "dist/AULU-F75-Light-$VERSION.dmg"
+echo "Built $PWD/dist/AULU-F75-Light-$VERSION.dmg"

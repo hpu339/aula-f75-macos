@@ -1,12 +1,10 @@
-// F75 Light Studio — SwiftUI front end.
+// AULU F75 Light — SwiftUI front end.
 
 import SwiftUI
 import AppKit
 import IOKit.hid
 
-private var appName: String {
-    L10n.text("F75 Light Studio")
-}
+private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "AULU F75 Light"
 
 // MARK: - Engine
 
@@ -498,7 +496,8 @@ struct ContentView: View {
             KeyboardPreview(colors: engine.keyColors)
 
             aiControls
-            musicControls
+            // Native pop-up menus cache their selected titles across locale changes.
+            musicControls.id(localization.language)
 
             Text(engine.showingAI && engine.connected ? L10n.text("Return to idle to resume previous lighting.") : engine.status)
                 .font(.caption)
@@ -652,6 +651,7 @@ struct MenuBarMenu: View {
                 Button((engine.presetName == p.name ? "✓ " : "") + L10n.text(p.name)) { engine.apply(p) }
             }
         }
+        .id(localization.language)
         Button("Show window") {
             openWindow(id: "main")
             NSApp.activate(ignoringOtherApps: true)
@@ -663,7 +663,7 @@ struct MenuBarMenu: View {
 }
 
 @main
-struct F75MusicApp: App {
+struct AULUF75LightApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @ObservedObject private var engine = Engine.shared
     @ObservedObject private var localization = LocalizationSettings.shared

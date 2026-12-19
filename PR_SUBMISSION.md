@@ -15,13 +15,13 @@
 - Preserve the existing music lighting while a Codex status is shown, then resume it when Codex returns to idle.
 - Add a persistent English / Simplified Chinese language switch.
 - Remove the manual AI status demo controls and the test-app build variant.
-- Rename the app to **F75 Light Studio** (localized as **F75 灯效工作台**) while retaining the existing bundle identifier and settings location.
+- Rename the app to **AULU F75 Light** and add a custom app icon while retaining the existing bundle identifier and settings location.
 - Keep the recent Bluetooth and 2.4 GHz lighting improvements.
 
 ### Validation
 
 - `./build.sh` — succeeded on macOS and produced a universal app bundle.
-- `codesign --verify --deep --strict "F75 Light Studio.app"` — passed.
+- `codesign --verify --deep --strict "AULU F75 Light.app"` — passed.
 - `plutil -lint` on the app Info.plist and Chinese localization — passed.
 - `git diff --check` — passed.
 - Manual status-light effects were confirmed in the earlier test build. Automatic Codex session detection has not yet been re-tested on the renamed production build.
